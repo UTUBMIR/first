@@ -19,7 +19,7 @@ namespace First {
         private readonly BalanceService _balanceService;
         private readonly MiningService _miningService;
         private readonly TransactionService _transactionService;
-        public Mempool Mempool { get; private set; } = new Mempool();
+        public Mempool Mempool { get; private set; }
         public int MaxTransactionsPerBock { get; private set; } = 3;
 
         public readonly double _targetBlockTime = 3;
@@ -30,6 +30,7 @@ namespace First {
         public BlockChain(int difficulty = 4, bool singleThreaded = false, bool useGpu = true) {
             Difficulty = difficulty;
             Chain = new List<Block>();
+            Mempool = new Mempool(this);
             _hashingService = new HashingService();
             _miningService = new MiningService(singleThreaded, useGpu);
             _balanceService = new BalanceService();
@@ -64,6 +65,15 @@ namespace First {
                     if (t.Id == transaction.Id) {
                         return true;
                     }
+                }
+            }
+            return false;
+        }
+
+        public bool IsAlreadyInChain(string txId) {
+            foreach (var block in Chain) {
+                foreach (var t in block.Transactions) {
+                    if (t.Id == txId) return true;
                 }
             }
             return false;
