@@ -12,6 +12,7 @@ var transactionService = new TransactionService();
 var walletService = new WalletService();
 var walletManager = new WalletManager(walletService);
 var p2pService = new P2pService(blockChain, port);
+var savingService = new BlockChainSavingService();
 
 void AddPeer() {
     Console.Clear();
@@ -134,6 +135,9 @@ var menu = new Menu(
         "Add peer",
         "Sync peers\n",
 
+        "Save blockchain & peers",
+        "Load blockchain & peers\n",
+
         "Mining Benchmark\n",
 
         "Exit"
@@ -232,6 +236,30 @@ var menu = new Menu(
             p2pService.SyncPeersAsync().GetAwaiter().GetResult();
             Extensions.Pause();
 
+            return true;
+        },
+
+        () => {
+            try {
+                savingService.Save(blockChain, p2pService);
+                Extensions.WriteSuccess($"Blockchain & peers saved to:\n{savingService.SaveFilePath}");
+            }
+            catch (Exception ex) {
+                Extensions.WriteError($"Failed to save: {ex.Message}");
+            }
+
+            Extensions.Pause();
+            return true;
+        },
+        () => {
+            if (savingService.TryLoad(blockChain, p2pService, out var error)) {
+                Extensions.WriteSuccess($"Blockchain & peers loaded from:\n{savingService.SaveFilePath}");
+            }
+            else {
+                Extensions.WriteError($"Failed to load: {error}");
+            }
+
+            Extensions.Pause();
             return true;
         },
 
