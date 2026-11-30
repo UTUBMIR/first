@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
 
 namespace First {
+    public sealed record CorruptedTransactionInfo(int Index, string TransactionId, string OriginalHash, string CurrentHash);
+
     public class Block : ICloneable {
         public int Index { get; set; }
         public DateTime TimeStamp { get; set; }
@@ -11,6 +13,7 @@ namespace First {
         public string MerkleRoot { get; set; } = string.Empty;
         public double MiningDuration { get; set; }
         public int DifficultyAtMining { get; set; }
+        public List<string> ReferenceTransactionHashes { get; set; } = [];
 
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -24,7 +27,8 @@ namespace First {
                 Nonce = Nonce,
                 MerkleRoot = MerkleRoot,
                 MiningDuration = MiningDuration,
-                DifficultyAtMining = DifficultyAtMining
+                DifficultyAtMining = DifficultyAtMining,
+                ReferenceTransactionHashes = [.. ReferenceTransactionHashes]
             };
         }
 
@@ -41,6 +45,36 @@ namespace First {
             if (MerkleRoot != other.MerkleRoot) return false;
 
             return true;
+        }
+
+        public void CaptureReferenceTransactionHashes() {
+            ReferenceTransactionHashes = Transactions
+                .Select(BlockHashing.ComputeTransactionHash)
+                .ToList();
+        }
+
+        public List<CorruptedTransactionInfo> FindCorruptedTransactions() {
+            var corrupted = new List<CorruptedTransactionInfo>();
+            int count = Math.Max(Transactions.Count, ReferenceTransactionHashes.Count);
+
+            for (int i = 0; i < count; i++) {
+                var hasTransaction = i < Transactions.Count;
+                var hasReference = i < ReferenceTransactionHashes.Count;
+
+                var currentHash = hasTransaction
+                    ? BlockHashing.ComputeTransactionHash(Transactions[i])
+                    : "<missing>";
+                var originalHash = hasReference
+                    ? ReferenceTransactionHashes[i]
+                    : "<missing>";
+
+                if (!string.Equals(currentHash, originalHash, StringComparison.Ordinal)) {
+                    var transactionId = hasTransaction ? Transactions[i].Id : "<missing>";
+                    corrupted.Add(new CorruptedTransactionInfo(i, transactionId, originalHash, currentHash));
+                }
+            }
+
+            return corrupted;
         }
     }
 }

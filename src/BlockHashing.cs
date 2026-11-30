@@ -39,6 +39,10 @@ namespace First {
             return Convert.ToHexStringLower(Sha.ComputeHash(Encoding.UTF8.GetBytes(data)));
         }
 
+        public static string ComputeTransactionHash(Transaction transaction) {
+            return ComputeStringHash(transaction.ToRawString());
+        }
+
         private static List<string> ComputeNextMerkleLevel(List<string> hashes) {
             var nextLevel = new List<string>();
 

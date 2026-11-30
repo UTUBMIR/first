@@ -57,6 +57,7 @@ namespace First {
             };
 
             genesisBlock.MerkleRoot = _hashingService.ComputeMerkleRoot(genesisBlock.Transactions);
+            genesisBlock.CaptureReferenceTransactionHashes();
             Chain.Add(genesisBlock);
         }
 
@@ -163,6 +164,7 @@ namespace First {
             }
 
             newBlock.MerkleRoot = _hashingService.ComputeMerkleRoot(newBlock.Transactions);
+            newBlock.CaptureReferenceTransactionHashes();
             _miningService.MineBlock(newBlock, Difficulty);
             Chain.Add(newBlock);
             Mempool.RemoveTransactions(batch);
