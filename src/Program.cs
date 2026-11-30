@@ -1,9 +1,10 @@
-﻿using System.Diagnostics;
+﻿using System.Net;
 using First;
 
+
 const string portError = "Error: number {0} exceeds valid port range(0, 65535)";
+
 var port = Extensions.GetNumber("Enter your own port: ", portError, [0, 65535]);
-var remotePort = Extensions.GetNumber("Enter remote port: ", portError, [0, 65535]);
 
 var blockChain = new BlockChain(4);
 var displayService = new BlockChainDisplayService();
@@ -11,17 +12,35 @@ var transactionService = new TransactionService();
 var walletManager = new WalletManager();
 var p2pService = new P2pService(blockChain, port);
 
-p2pService.AddPeer("127.0.0.1", remotePort);
+void AddPeer() {
+    Console.Clear();
+    Console.Write("\x1b[3J");
+
+    string ip;
+    while (true) {
+        Console.Write("Enter peer ip address: ");
+        ip = Console.ReadLine();
+
+        if (!IPAddress.TryParse(ip, out _)) {
+            Extensions.WriteError($"Error: Could not parse the ip address \"{ip}\"");
+            continue;
+        }
+        break;
+    }
+
+
+    var port = Extensions.GetNumber("Enter peer port: ", portError, [0, 65535]);
+    p2pService.AddPeer(new Peer(ip, port));
+}
+AddPeer();
+
 _ = p2pService.ListenAsync();
 
-void DisplayAndAssert(bool expected) { // NOTE: Clousing the blockChain variable
-    var isV = blockChain.IsChainValid();
-    displayService.DisplayChain(blockChain);
-    Console.WriteLine("valid:" + isV);
-    Console.WriteLine("\n\n");
 
-    Debug.Assert(expected == isV);
-}
+p2pService.SyncPeersAsync().GetAwaiter().GetResult();
+p2pService.SyncChainAsync().GetAwaiter().GetResult();
+p2pService.SyncMempoolAsync().GetAwaiter().GetResult();
+
 
 var aliceWallet = walletManager.CreateWallet("Alice").Value;
 var bobWallet = walletManager.CreateWallet("Bob").Value;
@@ -81,7 +100,7 @@ var tomWallet = walletManager.CreateWallet("Tom").Value;
 Console.WriteLine("press any key to proceed to menu");
 Console.ReadKey();
 
-var actions = new MenuActions(blockChain, displayService, walletManager);
+var actions = new MenuActions(blockChain, displayService, walletManager, p2pService);
 
 var menu = new Menu(
     "Blockchain explorer",
@@ -89,15 +108,16 @@ var menu = new Menu(
         "Get block by index",
         "Display difficulty history",
         "Display mempool",
-        "Display whole chain\n",
+        "Display whole chain",
+        "Display all wallets\n",
 
         "Search transaction by id",
-        "Search user occurences",
+        "Search user occurences\n",
+
         "Add transaction to the pool",
         "Mine the block",
         "Validate the chain\n",
 
-        "Display all wallets",
         "Create a new wallet",
         "Search wallets",
         "View wallet balance\n",
@@ -105,6 +125,13 @@ var menu = new Menu(
         "Verify transaction by id",
         "Show transaction verification report",
         "Run transaction security demo\n",
+
+        "Sync blockchain",
+        "Sync mempool\n",
+
+        "Display peers",
+        "Add peer",
+        "Sync peers\n",
 
         "Mining Benchmark\n",
 
@@ -120,13 +147,16 @@ var menu = new Menu(
             return true;
         },
         actions.DisplayChain,
+        actions.DisplayAllWallets,
 
         actions.SearchTransactionById,
         actions.SearchUserOccurences,
         actions.AddTransaction,
         () => {
-            if (blockChain.MinePending(tomWallet.Address).Verify(out var block, out var error)) {
-                Extensions.WriteSuccess("Block added");
+            actions.SearchWallet(out var minerWallet, "Select wallet for miner-reward: ");
+
+            if (blockChain.MinePending(minerWallet.Address).Verify(out var block, out var error)) {
+                Extensions.WriteSuccess($"Block added, wallet \"{minerWallet.Address}\" receieved the mining reward");
                 p2pService.BroadcastBlockAsync(block).GetAwaiter().GetResult(); // await synchronously
             }
             else {
@@ -148,7 +178,6 @@ var menu = new Menu(
             return true;
         },
 
-        () => actions.DisplayAllWallets(),
         () => actions.CreateNewWallet(),
         () => actions.SearchWallet(out _),
         () => {
@@ -170,6 +199,41 @@ var menu = new Menu(
         actions.VerifyTransactionById,
         actions.DisplayVerificationReport,
         actions.RunSecurityDemo,
+
+        () => {
+            p2pService.SyncChainAsync().GetAwaiter().GetResult();
+            Extensions.Pause();
+
+            return true;
+        },
+        () => {
+            p2pService.SyncMempoolAsync().GetAwaiter().GetResult();
+            Extensions.Pause();
+
+            return true;
+        },
+
+        () => {
+            Extensions.WriteSuccess("Connected peers:\n");
+
+            foreach (var peer in p2pService.ConnectedPeers) {
+                Console.WriteLine($"{peer.Ip,-15}:{peer.Port}");
+            }
+            Extensions.Pause();
+            return true;
+        },
+        () => {
+            AddPeer();
+            Extensions.Pause();
+            return true;
+        },
+        () => {
+            p2pService.SyncPeersAsync().GetAwaiter().GetResult();
+            Extensions.Pause();
+
+            return true;
+        },
+
 
         actions.MiningBenchmark,
 

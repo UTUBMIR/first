@@ -13,13 +13,15 @@ namespace First {
 
         public int Count => _pending.Count;
 
-        public IReadOnlyList<Transaction> PendingTransactions => _pending.Select(t => t.Transaction).ToList().AsReadOnly();
+        public IReadOnlyList<PendingTransaction> RawPendingTransactions => _pending.AsReadOnly();
+        public IReadOnlyList<Transaction> PendingTransactions => _pending.ConvertAll(t => t.Transaction).AsReadOnly();
 
         public int MaxOutcomingPerWallet { get; private set; } = 3;
 
-        private class PendingTransaction {
+        public class PendingTransaction {
             public Transaction Transaction { get; }
             public DateTime TimeAdded { get; }
+
 
             public PendingTransaction(Transaction transaction) {
                 Transaction = transaction;
@@ -75,5 +77,16 @@ namespace First {
             var ids = transactions.Select(t => t.Id).ToHashSet();
             _pending.RemoveAll(t => ids.Contains(t.Transaction.Id));
         }
+
+        public bool TryReplacePending(List<PendingTransaction> newPending) {
+            if (newPending.Count <= _pending.Count) {
+                return false;
+            }
+
+            _pending.Clear();
+            _pending.AddRange(newPending);
+            return true;
+        }
+
     }
 }

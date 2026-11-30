@@ -204,14 +204,16 @@ namespace First {
         //     return Chain.Find(b => b.Data.Contains(data, StringComparison.OrdinalIgnoreCase));
         // }
 
-        public bool IsChainValid() {
-            return FindFirstInvalidBlock().IsSuccess;
+        public bool IsChainValid(List<Block>? chain = null) {
+            chain ??= Chain;
+            return FindFirstInvalidBlock(chain).IsSuccess;
         }
 
-        public Failable<(int blockIndex, BlockValidationError reason)> FindFirstInvalidBlock() {
-            for (int i = 1; i < Chain.Count; ++i) {
-                var currentBlock = Chain[i];
-                var previousBlock = Chain[i - 1];
+        public Failable<(int blockIndex, BlockValidationError reason)> FindFirstInvalidBlock(List<Block>? chain = null) {
+            chain ??= Chain;
+            for (int i = 1; i < chain.Count; ++i) {
+                var currentBlock = chain[i];
+                var previousBlock = chain[i - 1];
 
                 if (currentBlock.Hash != _hashingService.ComputeHash(currentBlock)) {
                     return (i, BlockValidationError.Hash);
@@ -236,7 +238,7 @@ namespace First {
                     }
                 }
 
-                if (!ValidateBlockTransactions(currentBlock, Chain.Take(i).ToList())) {
+                if (!ValidateBlockTransactions(currentBlock, chain.Take(i).ToList())) {
                     return (i, BlockValidationError.InvalidTransactions);
                 }
             }
@@ -298,7 +300,7 @@ namespace First {
         }
 
         public bool TryAddBlock(Block block) {
-            var lastBlock = Chain.LastOrDefault();
+            var lastBlock = Chain.LastOrDefault()!; // genesis block is always present
 
             if (lastBlock.Index + 1 != block.Index) return false;
             if (block.PreviousHash != lastBlock.Hash) return false;
@@ -349,6 +351,22 @@ namespace First {
                 accepted.Add(transaction);
             }
 
+            return true;
+        }
+
+        public bool TryReplaceChain(List<Block> newChain) {
+            if (newChain.Count <= Chain.Count) {
+                return false;
+            }
+            if (!IsChainValid(newChain)) {
+                return false;
+            }
+            if (newChain.Sum(x => x.DifficultyAtMining) < Chain.Sum(x => x.DifficultyAtMining)) {
+                return false;
+            }
+
+            Chain = new(newChain);
+            Mempool.RemoveTransactions(Mempool.PendingTransactions.ToList());
             return true;
         }
     }

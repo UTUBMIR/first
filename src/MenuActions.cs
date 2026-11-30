@@ -8,11 +8,13 @@ namespace First {
         private readonly WalletManager _walletManager;
         private readonly TransactionService _transactionService = new();
         private readonly TransactionVerificationService _verificationService = new();
+        private readonly P2pService _p2pService;
 
-        public MenuActions(BlockChain blockChain, BlockChainDisplayService displayService, WalletManager walletManager) {
+        public MenuActions(BlockChain blockChain, BlockChainDisplayService displayService, WalletManager walletManager, P2pService p2PService) {
             _blockChain = blockChain;
             _displayService = displayService;
             _walletManager = walletManager;
+            _p2pService = p2PService;
         }
 
         public bool GetBlockByIndex() {
@@ -470,6 +472,8 @@ namespace First {
             }
 
             Extensions.WriteSuccess("Transaction added");
+            _p2pService.BroadcastTransactionAsync(transaction).GetAwaiter().GetResult();
+
             Extensions.Pause();
             return true;
         }
