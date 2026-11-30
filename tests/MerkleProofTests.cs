@@ -6,12 +6,12 @@ public class MerkleProofTests {
             difficulty: 1,
             singleThreaded: true,
             useGpu: false);
-        var walletManager = new WalletManager();
+        var walletManager = new WalletManager(new WalletService());
         var transactionService = new TransactionService();
 
-        var alice = walletManager.CreateWallet("Alice").Value;
-        var bob = walletManager.CreateWallet("Bob").Value;
-        var tom = walletManager.CreateWallet("Tom").Value;
+        var alice = walletManager.Wallets.First(w => w.Name == "Alice");
+        var bob = walletManager.Wallets.First(w => w.Name == "Bob");
+        var tom = walletManager.Wallets.First(w => w.Name == "Tom");
 
         Assert.True(chain.MinePending(alice.Address).IsSuccess);
 

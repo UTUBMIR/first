@@ -126,13 +126,14 @@ namespace First {
             Console.WriteLine("Transaction security demo\n");
 
             var demoChain = new BlockChain(difficulty: 1, singleThreaded: true, useGpu: false);
-            var demoWallets = new WalletManager();
+            var demoWalletService = new WalletService();
+            var demoWallets = new WalletManager(demoWalletService);
             var demoTransactions = new TransactionService();
             var demoVerifier = new TransactionVerificationService();
 
-            var alice = demoWallets.CreateWallet("Alice").Value;
-            var bob = demoWallets.CreateWallet("Bob").Value;
-            var tom = demoWallets.CreateWallet("Tom").Value;
+            var alice = demoWallets.Wallets.First(w => w.Name == "Alice");
+            var bob = demoWallets.Wallets.First(w => w.Name == "Bob");
+            var tom = demoWallets.Wallets.First(w => w.Name == "Tom");
 
             Console.WriteLine($"Wallets created: Alice={alice.Address}, Bob={bob.Address}, Tom={tom.Address}");
             var foundAlice = demoWallets.Wallets.FirstOrDefault(w => w.Address == alice.Address);

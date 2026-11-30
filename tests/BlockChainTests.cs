@@ -17,12 +17,12 @@ public class BlockChainTests {
             singleThreaded: true,
             useGpu: false);
         _transactionService = new TransactionService();
-        _walletManager = new WalletManager();
+        _walletManager = new WalletManager(new WalletService());
         _balanceService = new BalanceService();
 
-        _aliceWallet = _walletManager.CreateWallet("Alice").Value;
-        _bobWallet = _walletManager.CreateWallet("Bob").Value;
-        _tomWallet = _walletManager.CreateWallet("Tom").Value;
+        _aliceWallet = _walletManager.Wallets.First(w => w.Name == "Alice");
+        _bobWallet = _walletManager.Wallets.First(w => w.Name == "Bob");
+        _tomWallet = _walletManager.Wallets.First(w => w.Name == "Tom");
     }
 
     [Fact]

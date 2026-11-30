@@ -9,7 +9,8 @@ var port = Extensions.GetNumber("Enter your own port: ", portError, [0, 65535]);
 var blockChain = new BlockChain(4);
 var displayService = new BlockChainDisplayService();
 var transactionService = new TransactionService();
-var walletManager = new WalletManager();
+var walletService = new WalletService();
+var walletManager = new WalletManager(walletService);
 var p2pService = new P2pService(blockChain, port);
 
 void AddPeer() {
@@ -42,10 +43,10 @@ p2pService.SyncChainAsync().GetAwaiter().GetResult();
 p2pService.SyncMempoolAsync().GetAwaiter().GetResult();
 
 
-var aliceWallet = walletManager.CreateWallet("Alice").Value;
-var bobWallet = walletManager.CreateWallet("Bob").Value;
-var illyaWallet = walletManager.CreateWallet("Illya").Value;
-var tomWallet = walletManager.CreateWallet("Tom").Value;
+var aliceWallet = walletManager.Wallets.First(w => w.Name == "Alice");
+var bobWallet = walletManager.Wallets.First(w => w.Name == "Bob");
+var illyaWallet = walletManager.Wallets.First(w => w.Name == "Illya");
+var tomWallet = walletManager.Wallets.First(w => w.Name == "Tom");
 
 // blockChain.MinePending(bobWallet.Address);
 // blockChain.MinePending(illyaWallet.Address);

@@ -11,6 +11,15 @@ namespace First {
             return new Wallet(name, address, publicKey, privateKey);
         }
 
+        public Wallet ImportWallet(string name, byte[] privateKey) {
+            using var ecdsa = ECDsa.Create();
+            ecdsa.ImportECPrivateKey(privateKey, out _);
+            var publicKey = ecdsa.ExportSubjectPublicKeyInfo();
+            var address = GetAddress(publicKey);
+
+            return new Wallet(name, address, publicKey, privateKey);
+        }
+
         public bool VerifySignature(byte[] data, byte[] signature, byte[] publicKey) {
             using var ecdsa = ECDsa.Create();
             ecdsa.ImportSubjectPublicKeyInfo(publicKey, out _);
