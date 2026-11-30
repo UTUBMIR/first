@@ -273,6 +273,7 @@ namespace First {
 
         public bool DisplayChain() {
             Console.Clear();
+            Console.Write("\x1b[3J");
             _displayService.DisplayChain(_blockChain);
             Extensions.Pause();
             return true;

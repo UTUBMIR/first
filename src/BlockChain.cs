@@ -49,13 +49,14 @@ namespace First {
 
             var genesisBlock = new Block {
                 Index = 0,
-                TimeStamp = DateTime.UtcNow,
+                TimeStamp = new DateTime(0),
                 Transactions = [],
-                PreviousHash = "0"
+                PreviousHash = "0",
+                Nonce = 24640,
+                Hash = "09ee8521fd8184d93e2fc3157f65a634b75538a939ecaf6c9a6d8a976cdc8494"
             };
 
             genesisBlock.MerkleRoot = _hashingService.ComputeMerkleRoot(genesisBlock.Transactions);
-            _miningService.MineBlock(genesisBlock, 1);
             Chain.Add(genesisBlock);
         }
 
@@ -123,7 +124,7 @@ namespace First {
             return Result.Success();
         }
 
-        public Failable<(int transactionIndex, TransactionValidationError reason)> MinePending(string minerAddress) {
+        public Result<Block, (int transactionIndex, TransactionValidationError reason)> MinePending(string minerAddress) {
             var batch = Mempool.Peek(MaxTransactionsPerBock - 1);
 
             foreach (var (index, transaction) in batch.Index()) {
@@ -170,7 +171,7 @@ namespace First {
                 AdjustDifficulty();
             }
 
-            return Result.Success();
+            return newBlock;
         }
 
         public Result<MerkleProof, string> GetMerkleProof(string transactionId) {
@@ -296,8 +297,22 @@ namespace First {
             }
         }
 
+        public bool TryAddBlock(Block block) {
+            var lastBlock = Chain.LastOrDefault();
+
+            if (lastBlock.Index + 1 != block.Index) return false;
+            if (block.PreviousHash != lastBlock.Hash) return false;
+
+            if (ValidateBlockTransactions(block, Chain)) {
+                Chain.Add(block);
+                Mempool.RemoveTransactions(block.Transactions);
+                return true;
+            }
+            return false;
+        }
+
         public bool ValidateBlockTransactions(Block block, List<Block> chainHistory) {
-            if (block.Transactions == null || block.Transactions.Count > MaxTransactionsPerBock || block.Transactions.Count == 0) {
+            if (block.Transactions == null || block.Transactions.Count > MaxTransactionsPerBock/* || block.Transactions.Count == 0*/) {
                 return false;
             }
 

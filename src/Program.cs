@@ -1,11 +1,18 @@
 ﻿using System.Diagnostics;
 using First;
 
+const string portError = "Error: number {0} exceeds valid port range(0, 65535)";
+var port = Extensions.GetNumber("Enter your own port: ", portError, [0, 65535]);
+var remotePort = Extensions.GetNumber("Enter remote port: ", portError, [0, 65535]);
 
 var blockChain = new BlockChain(4);
 var displayService = new BlockChainDisplayService();
 var transactionService = new TransactionService();
 var walletManager = new WalletManager();
+var p2pService = new P2pService(blockChain, port);
+
+p2pService.AddPeer("127.0.0.1", remotePort);
+_ = p2pService.ListenAsync();
 
 void DisplayAndAssert(bool expected) { // NOTE: Clousing the blockChain variable
     var isV = blockChain.IsChainValid();
@@ -21,46 +28,46 @@ var bobWallet = walletManager.CreateWallet("Bob").Value;
 var illyaWallet = walletManager.CreateWallet("Illya").Value;
 var tomWallet = walletManager.CreateWallet("Tom").Value;
 
-blockChain.MinePending(bobWallet.Address);
-blockChain.MinePending(illyaWallet.Address);
-blockChain.MinePending(illyaWallet.Address);
-blockChain.MinePending(aliceWallet.Address);
-
-blockChain.AddTransactions([
-    transactionService.CreateTransaction(bobWallet, illyaWallet.Address, 4),
-    transactionService.CreateTransaction(aliceWallet, tomWallet.Address, 23),
-]);
-
-
-blockChain.MinePending(illyaWallet.Address);
-
-blockChain.AddTransactions([
-    transactionService.CreateTransaction(aliceWallet, bobWallet.Address, 1),
-    transactionService.CreateTransaction(bobWallet, tomWallet.Address, 19),
-    transactionService.CreateTransaction(tomWallet, bobWallet.Address, 16),
-]);
-
-blockChain.MinePending(illyaWallet.Address);
-
-blockChain.AddTransactions([
-    transactionService.CreateTransaction(bobWallet, tomWallet.Address, 2),
-    transactionService.CreateTransaction(illyaWallet, aliceWallet.Address, 83),
-    transactionService.CreateTransaction(aliceWallet, illyaWallet.Address, 8),
-    transactionService.CreateTransaction(bobWallet, aliceWallet.Address, 17),
-]);
-
-blockChain.MinePending(aliceWallet.Address);
-blockChain.MinePending(aliceWallet.Address);
-
-blockChain.AddTransactions([
-    transactionService.CreateTransaction(illyaWallet, tomWallet.Address, 43),
-    transactionService.CreateTransaction(illyaWallet, bobWallet.Address, 12),
-    transactionService.CreateTransaction(illyaWallet, aliceWallet.Address, 20),
-]);
-
-blockChain.MinePending(bobWallet.Address);
-blockChain.MinePending(bobWallet.Address);
-
+// blockChain.MinePending(bobWallet.Address);
+// blockChain.MinePending(illyaWallet.Address);
+// blockChain.MinePending(illyaWallet.Address);
+// blockChain.MinePending(aliceWallet.Address);
+//
+// blockChain.AddTransactions([
+//     transactionService.CreateTransaction(bobWallet, illyaWallet.Address, 4),
+//     transactionService.CreateTransaction(aliceWallet, tomWallet.Address, 23),
+// ]);
+//
+//
+// blockChain.MinePending(illyaWallet.Address);
+//
+// blockChain.AddTransactions([
+//     transactionService.CreateTransaction(aliceWallet, bobWallet.Address, 1),
+//     transactionService.CreateTransaction(bobWallet, tomWallet.Address, 19),
+//     transactionService.CreateTransaction(tomWallet, bobWallet.Address, 16),
+// ]);
+//
+// blockChain.MinePending(illyaWallet.Address);
+//
+// blockChain.AddTransactions([
+//     transactionService.CreateTransaction(bobWallet, tomWallet.Address, 2),
+//     transactionService.CreateTransaction(illyaWallet, aliceWallet.Address, 83),
+//     transactionService.CreateTransaction(aliceWallet, illyaWallet.Address, 8),
+//     transactionService.CreateTransaction(bobWallet, aliceWallet.Address, 17),
+// ]);
+//
+// blockChain.MinePending(aliceWallet.Address);
+// blockChain.MinePending(aliceWallet.Address);
+//
+// blockChain.AddTransactions([
+//     transactionService.CreateTransaction(illyaWallet, tomWallet.Address, 43),
+//     transactionService.CreateTransaction(illyaWallet, bobWallet.Address, 12),
+//     transactionService.CreateTransaction(illyaWallet, aliceWallet.Address, 20),
+// ]);
+//
+// blockChain.MinePending(bobWallet.Address);
+// blockChain.MinePending(bobWallet.Address);
+//
 
 
 
@@ -118,8 +125,13 @@ var menu = new Menu(
         actions.SearchUserOccurences,
         actions.AddTransaction,
         () => {
-            blockChain.MinePending(tomWallet.Address);
-            Extensions.WriteSuccess("Block added");
+            if (blockChain.MinePending(tomWallet.Address).Verify(out var block, out var error)) {
+                Extensions.WriteSuccess("Block added");
+                p2pService.BroadcastBlockAsync(block).GetAwaiter().GetResult(); // await synchronously
+            }
+            else {
+                Extensions.WriteError($"Failed adding block: {error}");
+            }
             Extensions.Pause();
             return true;
         },
