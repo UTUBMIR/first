@@ -221,21 +221,7 @@ var menu = new Menu(
 
         () => actions.CreateNewWallet(),
         () => actions.SearchWallet(out _),
-        () => {
-            actions.SearchWallet(out var wallet);
-            if (wallet is null) {
-                Extensions.WriteError("No wallet selected");
-                Extensions.Pause();
-                return true;
-            }
-
-            var balance = new BalanceService().GetBalance(wallet.Address, blockChain.Chain);
-
-            Console.WriteLine($"Balance for \"{wallet.Name}\" is: {balance}");
-            Extensions.Pause();
-
-            return true;
-        },
+        actions.DisplayWalletBalance,
 
         actions.VerifyTransactionById,
         actions.DisplayVerificationReport,

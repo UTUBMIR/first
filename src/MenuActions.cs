@@ -8,6 +8,7 @@ namespace First {
         private readonly WalletManager _walletManager;
         private readonly TransactionService _transactionService = new();
         private readonly TransactionVerificationService _verificationService = new();
+        private readonly BalanceService _balanceService = new();
         private readonly P2pService _p2pService;
 
         public MenuActions(BlockChain blockChain, BlockChainDisplayService displayService, WalletManager walletManager, P2pService p2PService) {
@@ -450,22 +451,24 @@ namespace First {
                 return true;
             }
 
-            SearchWallet(out var receiverWallet, "Select reciever-wallet: "); // Using wallet for simplicity, we don't actually need the wallet of the reciever - only his address
-            if (receiverWallet is null) {
-                Extensions.WriteError("No reciever was selected");
-                Extensions.Pause();
+            Console.Clear();
+            Console.WriteLine($"Sender: {senderWallet.Name,-8} : {senderWallet.Address}");
+            PrintBalance(senderWallet);
+            Console.WriteLine();
+
+            var recipientAddress = AskForAddress("Enter recipient address (press Enter to cancel): ");
+            if (recipientAddress is null) {
                 return true;
             }
 
-            Console.Clear();
             var amount = Extensions.GetNumber("Enter amount: ", "Error: Amount must be greater than zero!", [1, int.MaxValue]);
 
             Console.Clear();
             Console.WriteLine($"Sender: {senderWallet.Name,-8} : {senderWallet.Address}");
-            Console.WriteLine($"Reciever: {receiverWallet.Name,-6} : {receiverWallet.Address}");
+            Console.WriteLine($"Recipient: {recipientAddress}");
             Console.WriteLine($"Amount: {amount}\n");
 
-            var transaction = _transactionService.CreateTransaction(senderWallet, receiverWallet.Address, amount);
+            var transaction = _transactionService.CreateTransaction(senderWallet, recipientAddress, amount);
             if (!_blockChain.AddTransaction(transaction).Verify(out var error)) {
                 Extensions.WriteError($"Failed to add transaction: {error}");
                 Extensions.Pause();
@@ -477,6 +480,39 @@ namespace First {
 
             Extensions.Pause();
             return true;
+        }
+
+        public bool DisplayWalletBalance() {
+            SearchWallet(out var wallet);
+            if (wallet is null) {
+                Extensions.WriteError("No wallet selected");
+                Extensions.Pause();
+                return true;
+            }
+
+            Console.WriteLine($"Wallet: {wallet.Name} : {wallet.Address}");
+            PrintBalance(wallet);
+            Extensions.Pause();
+            return true;
+        }
+
+        private void PrintBalance(Wallet wallet) {
+            var pending = _blockChain.Mempool.PendingTransactions;
+            var confirmed = _balanceService.GetBalance(wallet.Address, _blockChain.Chain);
+            var incoming = _balanceService.GetPendingIncoming(wallet.Address, pending);
+            var outgoing = _balanceService.GetPendingOutgoing(wallet.Address, pending);
+            var available = _balanceService.GetAvailableBalance(wallet.Address, _blockChain.Chain, pending);
+
+            Console.WriteLine($"Confirmed balance : {confirmed}");
+            Console.WriteLine($"Pending incoming  : {incoming}");
+            Console.WriteLine($"Pending outgoing  : {outgoing}");
+            Console.WriteLine($"Available balance : {available}");
+        }
+
+        private static string? AskForAddress(string prompt) {
+            Console.Write(prompt);
+            var address = Console.ReadLine()?.Trim();
+            return string.IsNullOrEmpty(address) ? null : address;
         }
 
     }
