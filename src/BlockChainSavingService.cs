@@ -1,7 +1,7 @@
 using System.Text.Json;
 
 namespace First {
-    public sealed record BlockChainSaveData(List<Block> Chain, List<Peer> Peers);
+    public sealed record BlockChainSaveData(List<Block> Chain, List<Peer> Peers, Peer? PublicEndpoint = null);
 
     public class BlockChainSavingService {
         private static readonly JsonSerializerOptions JsonOptions = new() {
@@ -25,7 +25,8 @@ namespace First {
 
             var data = new BlockChainSaveData(
                 [.. chain.Chain],
-                [.. p2pService.ConnectedPeers]);
+                [.. p2pService.ConnectedPeers],
+                p2pService.PublicEndpoint);
 
             var json = JsonSerializer.Serialize(data, JsonOptions);
             File.WriteAllText(_saveFilePath, json);
@@ -57,6 +58,10 @@ namespace First {
 
                 chain.Chain = new List<Block>(data.Chain);
                 chain.Mempool.RemoveTransactions(chain.Mempool.PendingTransactions.ToList());
+
+                if (data.PublicEndpoint is not null) {
+                    p2pService.AssignPublicPeer(data.PublicEndpoint);
+                }
 
                 foreach (var peer in data.Peers) {
                     p2pService.AddPeer(peer);

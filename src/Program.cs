@@ -2,9 +2,9 @@
 using First;
 
 
-const string portError = "Error: number {0} exceeds valid port range(0, 65535)";
+const string portError = "Error: number {0} is outside the valid port range (1, 65535)";
 
-var port = Extensions.GetNumber("Enter your own port: ", portError, [0, 65535]);
+var port = Extensions.GetNumber("Enter your own port: ", portError, [1, 65535]);
 
 var blockChain = new BlockChain(4);
 var displayService = new BlockChainDisplayService();
@@ -14,27 +14,55 @@ var walletManager = new WalletManager(walletService);
 var p2pService = new P2pService(blockChain, port);
 var savingService = new BlockChainSavingService();
 
-void AddPeer() {
+Peer GetPeer(Peer? defaultPeer = null, string? header = null) {
     Console.Clear();
     Console.Write("\x1b[3J");
 
+    if (header is not null) {
+        Console.WriteLine(header);
+        Console.WriteLine();
+    }
+
     string ip;
     while (true) {
-        Console.Write("Enter peer ip address: ");
-        ip = Console.ReadLine();
+        var suggestion = defaultPeer is null ? "" : $" (press Enter to keep {defaultPeer.Ip})";
+        Console.Write($"Enter peer ip address{suggestion}: ");
+        var input = Console.ReadLine();
 
-        if (!IPAddress.TryParse(ip, out _)) {
-            Extensions.WriteError($"Error: Could not parse the ip address \"{ip}\"");
+        if (defaultPeer is not null && string.IsNullOrWhiteSpace(input)) {
+            ip = defaultPeer.Ip;
+            break;
+        }
+
+        if (!IPAddress.TryParse(input, out _)) {
+            Extensions.WriteError($"Error: Could not parse the ip address \"{input}\"");
+            continue;
+        }
+        ip = input!;
+        break;
+    }
+
+    int peerPort;
+    while (true) {
+        var suggestion = defaultPeer is null ? "" : $" (press Enter to keep {defaultPeer.Port})";
+        Console.Write($"Enter peer port{suggestion}: ");
+        var input = Console.ReadLine();
+
+        if (defaultPeer is not null && string.IsNullOrWhiteSpace(input)) {
+            peerPort = defaultPeer.Port;
+            break;
+        }
+
+        if (!int.TryParse(input, out peerPort) || peerPort is < 1 or > 65535) {
+            Extensions.WriteError(portError, input ?? string.Empty);
             continue;
         }
         break;
     }
 
-
-    var port = Extensions.GetNumber("Enter peer port: ", portError, [0, 65535]);
-    p2pService.AddPeer(new Peer(ip, port));
+    return new Peer(ip, peerPort);
 }
-AddPeer();
+p2pService.AddPeer(GetPeer());
 
 _ = p2pService.ListenAsync();
 
@@ -99,6 +127,13 @@ var tomWallet = walletManager.Wallets.First(w => w.Name == "Tom");
 //
 // DisplayAndAssert(false);
 
+if (p2pService.PublicEndpoint is { } advertisedEndpoint) {
+    Console.WriteLine($"Advertising this node as {advertisedEndpoint.Ip}:{advertisedEndpoint.Port}");
+}
+else {
+    Extensions.WriteError("Warning: no routable address was detected. Set the advertised endpoint from the menu.");
+}
+
 Console.WriteLine("press any key to proceed to menu");
 Console.ReadKey();
 
@@ -133,6 +168,7 @@ var menu = new Menu(
 
         "Display peers",
         "Add peer",
+        "Assign advertised endpoint for this node",
         "Sync peers\n",
 
         "Save blockchain & peers",
@@ -221,6 +257,12 @@ var menu = new Menu(
         () => {
             Extensions.WriteSuccess("Connected peers:\n");
 
+            var self = p2pService.PublicEndpoint;
+            Console.WriteLine(self is null
+                ? "This node    : no advertised endpoint"
+                : $"This node    : {self.Ip}:{self.Port} (advertised)");
+            Console.WriteLine();
+
             foreach (var peer in p2pService.ConnectedPeers) {
                 Console.WriteLine($"{peer.Ip,-15}:{peer.Port}");
             }
@@ -228,7 +270,21 @@ var menu = new Menu(
             return true;
         },
         () => {
-            AddPeer();
+            p2pService.AddPeer(GetPeer());
+            Extensions.Pause();
+            return true;
+        },
+        () => {
+            var current = p2pService.PublicEndpoint;
+            var header = current is null
+                ? "No routable address was detected automatically. Enter the endpoint other nodes should use to reach this node"
+                : $"Currently advertised: {current.Ip}:{current.Port}\nPress Enter to keep it, or enter a different endpoint";
+
+            var endpoint = GetPeer(current, header);
+            if (p2pService.AssignPublicPeer(endpoint)) {
+                Extensions.WriteSuccess($"This node now advertises {endpoint.Ip}:{endpoint.Port}");
+            }
+
             Extensions.Pause();
             return true;
         },

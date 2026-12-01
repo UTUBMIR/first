@@ -78,13 +78,11 @@ namespace First {
             _pending.RemoveAll(t => ids.Contains(t.Transaction.Id));
         }
 
-        public bool TryReplacePending(List<PendingTransaction> newPending) {
-            if (newPending.Count <= _pending.Count) {
-                return false;
+        public bool AddNewPending(List<PendingTransaction> newPending) {
+            foreach (var t in newPending) {
+                _ = AddTransaction(t.Transaction);
             }
 
-            _pending.Clear();
-            _pending.AddRange(newPending);
             return true;
         }
 

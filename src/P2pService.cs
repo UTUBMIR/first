@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text.Json;
 
@@ -12,6 +13,9 @@ namespace First {
 
         private readonly List<Peer> _connectedPeers = new();
         public IReadOnlyList<Peer> ConnectedPeers => _connectedPeers.AsReadOnly();
+
+        private Peer? _publicEndpoint;
+        public Peer? PublicEndpoint => _publicEndpoint;
 
         private enum MessageType {
             Block,
@@ -33,6 +37,10 @@ namespace First {
             this._chain = chain;
             _listener = new TcpListener(IPAddress.Any, port);
             _port = port;
+
+            _publicEndpoint = DetectPublicIp() is { } ip
+                ? new Peer(ip, port)
+                : null;
         }
 
         private async Task BroadcastAsync<T>(MessageType messageType, T data) {
@@ -123,7 +131,7 @@ namespace First {
                             Debug.Assert(receivedMempool is not null);
 
                             lock (_chain) {
-                                var isValid = _chain.Mempool.TryReplacePending(receivedMempool);
+                                var isValid = _chain.Mempool.AddNewPending(receivedMempool);
                             }
                             Extensions.WriteSuccess($"Mempool synchronized with peer {peer.Ip}:{peer.Port}");
                         }
@@ -141,7 +149,27 @@ namespace First {
                 .Where(p => !IsSelfPeer(p) && ValidateNewPeer(p))
             );
         }
+
+        private List<Peer> GetPeersForSharing() {
+            var peers = new List<Peer>(_connectedPeers);
+            var endpoint = _publicEndpoint;
+
+            if (endpoint is not null && !peers.Any(p => SameEndpoint(p, endpoint))) {
+                peers.Add(endpoint);
+            }
+
+            return peers;
+        }
+
+        private static bool SameEndpoint(Peer left, Peer right) {
+            return left.Port == right.Port
+                && IPAddress.TryParse(left.Ip, out var leftAddress)
+                && IPAddress.TryParse(right.Ip, out var rightAddress)
+                && leftAddress.Equals(rightAddress);
+        }
+
         private bool IsSelfPeer(Peer peer) {
+            if (_publicEndpoint is not null && SameEndpoint(peer, _publicEndpoint)) return true;
             if (peer.Port != _port) return false;
 
             if (!IPAddress.TryParse(peer.Ip, out var address)) return false;
@@ -150,6 +178,81 @@ namespace First {
 
             var localAddresses = Dns.GetHostAddresses(Dns.GetHostName());
             return localAddresses.Any(local => local.Equals(address));
+        }
+
+        private static string? DetectPublicIp() {
+            var candidates = new List<(IPAddress Address, bool Private, int Priority)>();
+            var seen = new HashSet<string>();
+
+            void Add(IPAddress address, int priority) {
+                if (!IsUsableIPv4(address)) return;
+                if (!seen.Add(address.ToString())) return;
+
+                candidates.Add((address, IsPrivateIPv4(address), priority));
+            }
+
+            try {
+                foreach (var address in Dns.GetHostAddresses(Dns.GetHostName())) {
+                    Add(address, 4);
+                }
+            }
+            catch (SocketException) {
+                // No DNS/host addresses available
+            }
+
+            try {
+                foreach (var nic in NetworkInterface.GetAllNetworkInterfaces()) {
+                    if (nic.OperationalStatus != OperationalStatus.Up) continue;
+                    if (nic.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+
+                    var typePriority = nic.NetworkInterfaceType switch {
+                        NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211 => 0,
+                        _ => 1
+                    };
+
+                    // Adapters with a default gateway are more likely to be the real uplink
+                    var priority = nic.GetIPProperties().GatewayAddresses.Count > 0
+                        ? typePriority
+                        : typePriority + 2;
+
+                    foreach (var unicast in nic.GetIPProperties().UnicastAddresses) {
+                        Add(unicast.Address, priority);
+                    }
+                }
+            }
+            catch (NetworkInformationException) {
+                // Keep whatever Dns.GetHostAddresses returned
+            }
+            catch (PlatformNotSupportedException) {
+                // Keep whatever Dns.GetHostAddresses returned
+            }
+
+            return candidates
+                .OrderBy(candidate => candidate.Private)
+                .ThenBy(candidate => candidate.Priority)
+                .Select(candidate => candidate.Address.ToString())
+                .FirstOrDefault();
+        }
+
+        private static bool IsUsableIPv4(IPAddress address) {
+            if (address.AddressFamily != AddressFamily.InterNetwork) return false;
+            if (IPAddress.IsLoopback(address)) return false;
+
+            var bytes = address.GetAddressBytes();
+            if (bytes[0] == 0) return false;                                    // "this" network
+            if (bytes[0] == 169 && bytes[1] == 254) return false;               // link-local / APIPA
+            if (bytes[0] >= 224) return false;                                  // multicast and reserved
+
+            return true;
+        }
+
+        private static bool IsPrivateIPv4(IPAddress address) {
+            var bytes = address.GetAddressBytes();
+
+            return bytes[0] == 10
+                || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
+                || (bytes[0] == 192 && bytes[1] == 168)
+                || (bytes[0] == 100 && bytes[1] is >= 64 and <= 127); // carrier-grade NAT
         }
         public async Task SyncPeersAsync() {
             var visited = new HashSet<Peer>();
@@ -162,7 +265,7 @@ namespace First {
                     peer = _connectedPeers.FirstOrDefault(p => !visited.Contains(p));
                     if (peer is null) break;
                     visited.Add(peer);
-                    peersSnapshot = new List<Peer>(_connectedPeers);
+                    peersSnapshot = GetPeersForSharing();
                 }
 
                 try {
@@ -293,7 +396,7 @@ namespace First {
 
                         NetworkMessage peersMessage;
                         lock (_connectedPeers) {
-                            peersMessage = new NetworkMessage(MessageType.Peers, JsonSerializer.SerializeToElement(_connectedPeers));
+                            peersMessage = new NetworkMessage(MessageType.Peers, JsonSerializer.SerializeToElement(GetPeersForSharing()));
                         }
                         await using var writer = new StreamWriter(networkStream);
 
@@ -314,6 +417,32 @@ namespace First {
                 _connectedPeers.Add(peer);
                 Console.WriteLine($"New peer added: {peer.Ip}:{peer.Port}");
             }
+        }
+
+        public bool AssignPublicPeer(Peer peer) {
+            if (!IPAddress.TryParse(peer.Ip, out var address)) {
+                Extensions.WriteError($"Error: Could not parse the ip address \"{peer.Ip}\"");
+                return false;
+            }
+
+            if (address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any)) {
+                Extensions.WriteError("Error: the advertised endpoint cannot use a wildcard address");
+                return false;
+            }
+
+            if (peer.Port is < 1 or > 65535) {
+                Extensions.WriteError($"Error: {peer.Port} is not a valid port");
+                return false;
+            }
+
+            var endpoint = new Peer(address.ToString(), peer.Port);
+
+            lock (_connectedPeers) {
+                _publicEndpoint = endpoint;
+                _connectedPeers.RemoveAll(existing => SameEndpoint(existing, endpoint));
+            }
+
+            return true;
         }
     }
 }
