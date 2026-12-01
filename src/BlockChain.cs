@@ -368,8 +368,17 @@ namespace First {
             }
 
             Chain = new(newChain);
-            Mempool.RemoveTransactions(Mempool.PendingTransactions.ToList());
+            RevalidateMempool();
             return true;
+        }
+
+        public void RevalidateMempool() {
+            var pending = Mempool.PendingTransactions.ToList();
+            Mempool.RemoveTransactions(pending);
+
+            foreach (var transaction in pending) {
+                _ = AddTransaction(transaction);
+            }
         }
     }
 }

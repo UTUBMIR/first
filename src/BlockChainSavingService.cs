@@ -57,7 +57,7 @@ namespace First {
                 }
 
                 chain.Chain = new List<Block>(data.Chain);
-                chain.Mempool.RemoveTransactions(chain.Mempool.PendingTransactions.ToList());
+                chain.RevalidateMempool();
 
                 if (data.PublicEndpoint is not null) {
                     p2pService.AssignPublicPeer(data.PublicEndpoint);
