@@ -29,7 +29,9 @@ namespace First {
             Chain,
 
             ExchangePeers,
-            Peers
+            Peers,
+
+            GetBlock
         }
         private record NetworkMessage(MessageType Type, JsonElement? Data = null);
 
@@ -97,6 +99,21 @@ namespace First {
             return responseMessage;
         }
 
+        private async Task<Block?> RequestBlockAsync(string ip, int port, int index) {
+            var responseMessage = await RequestAsync(
+                ip,
+                port,
+                new NetworkMessage(MessageType.GetBlock, JsonSerializer.SerializeToElement(index)));
+
+            if (responseMessage is null ||
+                responseMessage.Type != MessageType.Block ||
+                !responseMessage.Data.HasValue) {
+                return null;
+            }
+
+            return responseMessage.Data.Value.Deserialize<Block>();
+        }
+
         public async Task SyncChainAsync() {
             foreach (var peer in _connectedPeers) {
                 try {
@@ -148,6 +165,78 @@ namespace First {
                 .Distinct()
                 .Where(p => !IsSelfPeer(p) && ValidateNewPeer(p))
             );
+        }
+
+        public async Task<int> RecoverMissingBlocksAsync(Peer peer) {
+            var recovered = 0;
+
+            while (true) {
+                int nextIndex;
+                lock (_chain) {
+                    nextIndex = _chain.Chain[^1].Index + 1;
+                }
+
+                try {
+                    var block = await RequestBlockAsync(peer.Ip, peer.Port, nextIndex);
+                    if (block is null || block.Index != nextIndex) break;
+
+                    bool added;
+                    lock (_chain) {
+                        added = _chain.TryAddBlock(block);
+                    }
+
+                    if (!added) break;
+
+                    ++recovered;
+                    Extensions.WriteSuccess($"Recovered missing block #{nextIndex} from {peer.Ip}:{peer.Port}");
+                }
+                catch (Exception e) {
+                    Extensions.WriteError($"Failed recovering block #{nextIndex} from {peer.Ip}:{peer.Port}. Error: {e}");
+                    break;
+                }
+            }
+
+            return recovered;
+        }
+
+        private async Task RecoverMissingBlocksUpToAsync(int targetIndex) {
+            while (true) {
+                int nextIndex;
+                lock (_chain) {
+                    nextIndex = _chain.Chain[^1].Index + 1;
+                }
+
+                if (nextIndex >= targetIndex) return;
+
+                List<Peer> peers;
+                lock (_connectedPeers) {
+                    peers = [.. _connectedPeers];
+                }
+
+                var recovered = false;
+                foreach (var peer in peers) {
+                    try {
+                        var block = await RequestBlockAsync(peer.Ip, peer.Port, nextIndex);
+                        if (block is null || block.Index != nextIndex) continue;
+
+                        bool added;
+                        lock (_chain) {
+                            added = _chain.TryAddBlock(block);
+                        }
+
+                        if (!added) continue;
+
+                        Extensions.WriteSuccess($"Recovered missing block #{nextIndex} from {peer.Ip}:{peer.Port}");
+                        recovered = true;
+                        break;
+                    }
+                    catch (Exception e) {
+                        Extensions.WriteError($"Failed recovering block #{nextIndex} from {peer.Ip}:{peer.Port}. Error: {e}");
+                    }
+                }
+
+                if (!recovered) return;
+            }
         }
 
         private List<Peer> GetPeersForSharing() {
@@ -329,6 +418,16 @@ namespace First {
                         var block = message.Data.Value.Deserialize<Block>();
                         if (block is null) break;
 
+                        int lastIndex;
+                        lock (_chain) {
+                            lastIndex = _chain.Chain[^1].Index;
+                        }
+
+                        if (block.Index > lastIndex + 1) {
+                            Extensions.WriteError($"Detected missing blocks {lastIndex + 1}..{block.Index - 1}, recovering by index");
+                            await RecoverMissingBlocksUpToAsync(block.Index);
+                        }
+
                         bool added;
                         lock (_chain) {
                             added = _chain.TryAddBlock(block);
@@ -382,6 +481,24 @@ namespace First {
                         await using var writer = new StreamWriter(networkStream);
 
                         await writer.WriteLineAsync(JsonSerializer.Serialize(mempoolMessage));
+                        await writer.FlushAsync();
+                    }
+                    break;
+                case MessageType.GetBlock: {
+                        if (!message.Data.HasValue) break;
+                        var index = message.Data.Value.Deserialize<int>();
+
+                        Block? block;
+                        lock (_chain) {
+                            block = _chain.GetBlockByIndex(index);
+                        }
+
+                        if (block is null) break;
+
+                        var blockMessage = new NetworkMessage(MessageType.Block, JsonSerializer.SerializeToElement(block));
+                        await using var writer = new StreamWriter(networkStream);
+
+                        await writer.WriteLineAsync(JsonSerializer.Serialize(blockMessage));
                         await writer.FlushAsync();
                     }
                     break;

@@ -169,7 +169,8 @@ var menu = new Menu(
         "Display peers",
         "Add peer",
         "Assign advertised endpoint for this node",
-        "Sync peers\n",
+        "Sync peers",
+        "Recover missing blocks\n",
 
         "Save blockchain & peers",
         "Load blockchain & peers\n",
@@ -278,6 +279,22 @@ var menu = new Menu(
             p2pService.SyncPeersAsync().GetAwaiter().GetResult();
             Extensions.Pause();
 
+            return true;
+        },
+        () => {
+            if (p2pService.ConnectedPeers.Count == 0) {
+                Extensions.WriteError("No peers to recover blocks from");
+                Extensions.Pause();
+                return true;
+            }
+
+            var recovered = 0;
+            foreach (var peer in p2pService.ConnectedPeers) {
+                recovered += p2pService.RecoverMissingBlocksAsync(peer).GetAwaiter().GetResult();
+            }
+
+            Extensions.WriteSuccess($"Recovered {recovered} missing block(s)");
+            Extensions.Pause();
             return true;
         },
 
